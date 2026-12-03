@@ -1,0 +1,7 @@
+date,description,category,type,amount
+2026-01-05,Monthly salary,Income,INCOME,45000.00
+2026-01-06,Groceries,Food,EXPENSE,1850.50
+2026-01-08,Metro recharge,Travel,EXPENSE,500.00
+2026-01-10,Electricity bill,Utilities,EXPENSE,1200.00
+2026-01-12,Weekend dinner,Food,EXPENSE,950.00
+2026-01-15,Freelance website,Income,INCOME,6500.00
