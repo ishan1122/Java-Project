@@ -1,0 +1,54 @@
+package dev.ishan.spendwise;
+
+import dev.ishan.spendwise.model.*;
+import dev.ishan.spendwise.repository.*;
+import dev.ishan.spendwise.service.FinanceService;
+import org.junit.jupiter.api.*;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.time.*;
+import java.util.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+class FinanceServiceTest {
+    private MemoryTransactions txs;
+    private MemoryBudgets budgets;
+    private FinanceService finance;
+    @BeforeEach void setUp() { txs = new MemoryTransactions(); budgets = new MemoryBudgets(); finance = new FinanceService(txs, budgets); }
+
+    @Test void monthlySummarySeparatesIncomeAndExpenses() throws IOException {
+        finance.add(tx("2026-02-01", "Pay", "Income", TransactionType.INCOME, "40000"));
+        finance.add(tx("2026-02-03", "Rent", "Home", TransactionType.EXPENSE, "12000"));
+        finance.add(tx("2026-03-01", "Coffee", "Food", TransactionType.EXPENSE, "200"));
+        var summary = finance.monthlySummary(YearMonth.of(2026, 2));
+        assertEquals(new BigDecimal("40000.00"), summary.income());
+        assertEquals(new BigDecimal("12000.00"), summary.expenses());
+        assertEquals(new BigDecimal("28000.00"), summary.balance());
+    }
+    @Test void budgetStatusFlagsOverspending() throws IOException {
+        finance.setBudget(new Budget("Food", new BigDecimal("3000")));
+        finance.add(tx("2026-02-05", "Groceries", "Food", TransactionType.EXPENSE, "3500"));
+        var status = finance.budgetStatus(YearMonth.of(2026, 2)).get(0);
+        assertTrue(status.overBudget());
+        assertEquals(new BigDecimal("-500.00"), status.remaining());
+        assertEquals(117, status.usagePercent());
+    }
+    @Test void transactionRejectsNonPositiveAmount() {
+        assertThrows(IllegalArgumentException.class, () -> tx("2026-02-01", "Bad", "Other", TransactionType.EXPENSE, "0"));
+        assertThrows(IllegalArgumentException.class, () -> tx("2026-02-01", "Bad", "Other", TransactionType.EXPENSE, "-2"));
+    }
+    private static Transaction tx(String date, String description, String category, TransactionType type, String amount) {
+        return Transaction.create(LocalDate.parse(date), description, category, type, new BigDecimal(amount));
+    }
+    private static class MemoryTransactions implements TransactionRepository {
+        final List<Transaction> data = new ArrayList<>();
+        public List<Transaction> findAll() { return new ArrayList<>(data); }
+        public void save(Transaction t) { data.add(t); }
+        public void saveAll(List<Transaction> items) { data.addAll(items); }
+    }
+    private static class MemoryBudgets implements BudgetRepository {
+        final List<Budget> data = new ArrayList<>();
+        public List<Budget> findAll() { return new ArrayList<>(data); }
+        public void save(Budget b) { data.removeIf(x -> x.category().equalsIgnoreCase(b.category())); data.add(b); }
+    }
+}
