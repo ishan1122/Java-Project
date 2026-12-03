@@ -1,0 +1,13 @@
+package dev.ishan.spendwise.model;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+
+public record Budget(String category, BigDecimal monthlyLimit) {
+    public Budget {
+        if (category == null || category.isBlank()) throw new IllegalArgumentException("Category cannot be blank.");
+        if (monthlyLimit == null || monthlyLimit.signum() <= 0) throw new IllegalArgumentException("Budget must be greater than zero.");
+        category = category.trim();
+        monthlyLimit = monthlyLimit.setScale(2, RoundingMode.HALF_UP);
+    }
+}
