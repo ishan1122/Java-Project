@@ -1,0 +1,121 @@
+package dev.ishan.spendwise;
+
+import dev.ishan.spendwise.model.*;
+import dev.ishan.spendwise.repository.*;
+import dev.ishan.spendwise.service.*;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.time.*;
+import java.util.*;
+
+public class SpendWiseApp {
+    private final Scanner input = new Scanner(System.in);
+    private final FinanceService finance;
+    private SpendWiseApp(FinanceService finance) { this.finance = finance; }
+
+    public static void main(String[] args) {
+        Path data = Path.of("data");
+        FinanceService service = new FinanceService(
+                new CsvTransactionRepository(data.resolve("transactions.csv")),
+                new CsvBudgetRepository(data.resolve("budgets.csv")));
+        new SpendWiseApp(service).run();
+    }
+    private void run() {
+        System.out.println("\nSpendWise | Personal Finance Tracker");
+        boolean running = true;
+        while (running) {
+            System.out.println("\n1 Add transaction  2 List transactions  3 Monthly summary");
+            System.out.println("4 Set category budget  5 Budget status  6 Import CSV  7 Export CSV  0 Exit");
+            try {
+                switch (ask("Select: ")) {
+                    case "1" -> addTransaction();
+                    case "2" -> listTransactions();
+                    case "3" -> monthlySummary();
+                    case "4" -> setBudget();
+                    case "5" -> budgetStatus();
+                    case "6" -> importCsv();
+                    case "7" -> exportCsv();
+                    case "0" -> running = false;
+                    default -> System.out.println("Choose one of the listed options.");
+                }
+            } catch (IOException | IllegalArgumentException ex) {
+                System.out.println("Could not complete that action: " + ex.getMessage());
+            }
+        }
+        System.out.println("Records are stored locally. Goodbye.");
+    }
+    private void addTransaction() throws IOException {
+        LocalDate date = LocalDate.parse(ask("Date (YYYY-MM-DD): "));
+        String description = ask("Description: ");
+        String category = ask("Category: ");
+        TransactionType type = TransactionType.valueOf(ask("Type (INCOME/EXPENSE): ").toUpperCase(Locale.ROOT));
+        BigDecimal amount = new BigDecimal(ask("Amount: "));
+        finance.add(Transaction.create(date, description, category, type, amount));
+        System.out.println("Saved.");
+    }
+    private void listTransactions() throws IOException {
+        List<Transaction> items = finance.allTransactions();
+        if (items.isEmpty()) { System.out.println("No transactions found."); return; }
+        System.out.printf("%-12s %-9s %-16s %-24s %12s%n", "DATE", "TYPE", "CATEGORY", "DESCRIPTION", "AMOUNT");
+        for (Transaction t : items) System.out.printf("%-12s %-9s %-16s %-24s %12s%n",
+                t.date(), t.type(), clip(t.category(), 15), clip(t.description(), 23), t.amount());
+    }
+    private void monthlySummary() throws IOException {
+        YearMonth month = readMonth();
+        var s = finance.monthlySummary(month);
+        System.out.println("\n" + s.month() + " summary");
+        System.out.println("Income   : " + s.income());
+        System.out.println("Expenses : " + s.expenses());
+        System.out.println("Balance  : " + s.balance());
+        finance.spendingByCategory(month).entrySet().stream()
+                .sorted(Map.Entry.<String, BigDecimal>comparingByValue().reversed())
+                .forEach(e -> System.out.println(e.getKey() + ": " + e.getValue()));
+    }
+    private void setBudget() throws IOException {
+        finance.setBudget(new Budget(ask("Category: "), new BigDecimal(ask("Monthly limit: "))));
+        System.out.println("Budget saved.");
+    }
+    private void budgetStatus() throws IOException {
+        List<BudgetStatus> statuses = finance.budgetStatus(readMonth());
+        if (statuses.isEmpty()) { System.out.println("No budgets set yet."); return; }
+        for (BudgetStatus s : statuses) System.out.printf("%s: %s / %s (%d%%)%s%n",
+                s.category(), s.spent(), s.limit(), s.usagePercent(), s.overBudget() ? " - OVER BUDGET" : "");
+    }
+    private void importCsv() throws IOException {
+        Path path = Path.of(ask("CSV path: "));
+        List<String> lines = Files.readAllLines(path, StandardCharsets.UTF_8);
+        List<Transaction> imported = new ArrayList<>();
+        for (int i = 1; i < lines.size(); i++) {
+            if (lines.get(i).isBlank()) continue;
+            String[] p = lines.get(i).split(",", 5);
+            if (p.length != 5) throw new IllegalArgumentException("Invalid CSV row " + (i + 1));
+            imported.add(Transaction.create(LocalDate.parse(p[0].trim()), p[1].trim(), p[2].trim(),
+                    TransactionType.valueOf(p[3].trim().toUpperCase(Locale.ROOT)), new BigDecimal(p[4].trim())));
+        }
+        finance.importTransactions(imported);
+        System.out.println("Imported " + imported.size() + " transaction(s).");
+    }
+    private void exportCsv() throws IOException {
+        Path target = Path.of(ask("Output CSV path: "));
+        List<String> lines = new ArrayList<>(); lines.add("date,description,category,type,amount");
+        for (Transaction t : finance.allTransactions()) lines.add(String.join(",",
+                csv(t.date().toString()), csv(t.description()), csv(t.category()), t.type().name(), t.amount().toPlainString()));
+        Files.write(target, lines, StandardCharsets.UTF_8);
+        System.out.println("Exported " + (lines.size() - 1) + " transaction(s).");
+    }
+    private YearMonth readMonth() {
+        try { return YearMonth.parse(ask("Month (YYYY-MM): ")); }
+        catch (DateTimeException ex) { throw new IllegalArgumentException("Use YYYY-MM."); }
+    }
+    private String ask(String prompt) { System.out.print(prompt); return input.nextLine().trim(); }
+    private static String clip(String value, int length) {
+        return value.length() <= length ? value : value.substring(0, length - 3) + "...";
+    }
+    private static String csv(String value) {
+        return (value.contains(",") || value.contains("\"") || value.contains("\n"))
+                ? "\"" + value.replace("\"", "\"\"") + "\"" : value;
+    }
+}
+
